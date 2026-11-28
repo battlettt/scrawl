@@ -80,6 +80,11 @@ const wss = new WebSocketServer({ server, path: '/ws', maxPayload: LIMITS.maxFra
 let nextId = 1;
 
 wss.on('connection', (ws: WebSocket, req) => {
+  if (process.env.DEBUG_IP === '1') {
+    // used once to find which header the host's proxy puts the real client address in
+    const h = req.headers;
+    console.log('ip headers', JSON.stringify({ remote: req.socket.remoteAddress, xff: h['x-forwarded-for'], tci: h['true-client-ip'], cf: h['cf-connecting-ip'], xri: h['x-real-ip'] }));
+  }
   const conn: Conn = {
     id: nextId++,
     ip: clientIp(req),
