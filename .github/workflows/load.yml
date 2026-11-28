@@ -1,0 +1,63 @@
+name: load test
+
+# Heavy, so it runs on demand and weekly rather than on every push.
+on:
+  workflow_dispatch:
+    inputs:
+      peak:
+        description: peak simultaneous people
+        default: '1000'
+      hold:
+        description: how long to hold the peak
+        default: 2m
+  schedule:
+    - cron: '0 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  k6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci && npm run build
+      - uses: grafana/setup-k6-action@v1
+      - name: start server
+        run: |
+          CLIENT_IP_HEADER=x-test-client-ip DB_PATH=/tmp/load.db PORT=8787 node src/server/index.ts > server.log 2>&1 &
+          echo $! > server.pid
+          for i in $(seq 1 30); do curl -sf localhost:8787/healthz && break; sleep 1; done
+      - name: sample server CPU and memory every 5 s
+        run: |
+          (while kill -0 $(cat server.pid) 2>/dev/null; do ps -o %cpu=,rss= -p $(cat server.pid) >> usage.txt; sleep 5; done) &
+      - name: run k6
+        run: |
+          k6 run -e HOST=localhost:8787 -e PEAK=${{ inputs.peak || '1000' }} -e HOLD=${{ inputs.hold || '2m' }} \
+            --summary-export=k6-summary.json load/ws.js | tee k6.txt
+      - name: results
+        if: always()
+        run: |
+          curl -s localhost:8787/healthz > health.json || true
+          ls -la /tmp/load.db* || true
+          {
+            echo '```'; grep -E 'ack_ms|fanout_ms|join_ms|joined|ops_|server_errors|ws_' k6.txt || true; echo '```'
+            echo "peak server CPU % and RSS KB:"; sort -n -r usage.txt | head -1
+            echo; echo "health:"; cat health.json
+            echo; echo "cores: $(nproc)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k6-results
+          path: |
+            k6.txt
+            k6-summary.json
+            usage.txt
+            server.log
+            health.json

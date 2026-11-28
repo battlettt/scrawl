@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "scrawl", "runtimeExecutable": "node", "runtimeArgs": ["src/server/index.ts"], "port": 8787 }
+  ]
+}

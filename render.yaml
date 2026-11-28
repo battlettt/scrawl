@@ -1,0 +1,17 @@
+# Render blueprint: one free web service. The WebSocket server also serves the built app.
+services:
+  - type: web
+    name: scrawl
+    runtime: node
+    plan: free
+    region: ohio
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node src/server/index.ts
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: DB_PATH
+        value: /tmp/scrawl.db
+      - key: CLIENT_IP_HEADER
+        value: true-client-ip
