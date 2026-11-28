@@ -25,6 +25,8 @@ export type ServerMsg =
   | { t: 'ack'; s: number }
   | { t: 'ops'; ops: Op[] }
   | { t: 'presence'; peer: Peer }
+  /** cursor moves batched per board, sent at most every LIMITS.cursorFlushMs */
+  | { t: 'cursors'; peers: Peer[] }
   | { t: 'leave'; client: string }
   | { t: 'error'; code: ErrorCode; msg: string };
 
@@ -49,6 +51,8 @@ export const LIMITS = {
   opsBurst: 1500,
   /** cursor updates per second per connection (extras are dropped silently) */
   cursorsPerSecond: 30,
+  /** how often the server sends batched cursor positions to each board */
+  cursorFlushMs: 50,
   /** total stored bytes and ops per board; past this the board becomes read-only */
   maxBoardBytes: 8 * 1024 * 1024,
   maxBoardOps: 200_000,

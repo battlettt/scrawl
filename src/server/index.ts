@@ -79,6 +79,15 @@ const server = createServer((req, res) => {
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: LIMITS.maxFrameBytes });
 let nextId = 1;
 
+// A broadcast sends one message object to many sockets; encode it once.
+const encoded = new WeakMap<object, string>();
+const encode = (msg: object) => {
+  let s = encoded.get(msg);
+  if (s === undefined) encoded.set(msg, (s = JSON.stringify(msg)));
+  return s;
+};
+setInterval(() => hub.flushCursors(), LIMITS.cursorFlushMs).unref();
+
 wss.on('connection', (ws: WebSocket, req) => {
   if (process.env.DEBUG_IP === '1') {
     // used once to find which header the host's proxy puts the real client address in
@@ -89,7 +98,7 @@ wss.on('connection', (ws: WebSocket, req) => {
     id: nextId++,
     ip: clientIp(req),
     send: (msg) => {
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+      if (ws.readyState === ws.OPEN) ws.send(encode(msg));
     },
   };
   if (!hub.open(conn)) {

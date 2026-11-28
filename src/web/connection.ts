@@ -131,6 +131,9 @@ export class Connection {
       case 'presence':
         this.peers.set(msg.peer.client, msg.peer);
         break;
+      case 'cursors':
+        for (const p of msg.peers) this.peers.set(p.client, p);
+        break;
       case 'leave':
         this.peers.delete(msg.client);
         break;

@@ -67,6 +67,8 @@ export class Hub {
   private readonly rooms = new Map<string, Set<Conn>>();
   private readonly socketsPerIp = new Map<string, number>();
   private readonly boardsCreated = new Map<string, number[]>();
+  /** boards with cursor moves not yet sent, and which connections moved */
+  private readonly movedCursors = new Map<string, Set<Conn>>();
   private readonly now: () => number;
   readonly stats = { opsIn: 0, opsRejected: 0, rateLimited: 0, resyncs: 0 };
 
@@ -206,7 +208,8 @@ export class Hub {
       this.store.append(board, accepted, sizes);
       this.stats.opsIn += accepted.length;
       const room = this.rooms.get(board)!;
-      for (const other of room) if (other !== conn) other.send({ t: 'ops', ops: accepted });
+      const msg: ServerMsg = { t: 'ops', ops: accepted }; // one object, so the socket layer encodes it once
+      for (const other of room) if (other !== conn) other.send(msg);
     }
     conn.send({ t: 'ack', s: next - 1 });
   }
@@ -215,7 +218,28 @@ export class Hub {
     if (!conn.board || !conn.peer) return;
     if (!this.opts.unlimited && !conn.cursorBucket!.take(1)) return;
     conn.peer = { ...conn.peer, x, y };
-    for (const other of this.rooms.get(conn.board) ?? []) if (other !== conn) other.send({ t: 'presence', peer: conn.peer });
+    let moved = this.movedCursors.get(conn.board);
+    if (!moved) this.movedCursors.set(conn.board, (moved = new Set()));
+    moved.add(conn);
+  }
+
+  /**
+   * Send every board's cursor moves since the last flush, one message per
+   * person instead of one per move. Called every LIMITS.cursorFlushMs.
+   * With 10 people moving their mouse 10 times a second this turns 900
+   * frames a second per board into 200.
+   */
+  flushCursors() {
+    for (const [board, moved] of this.movedCursors) {
+      const room = this.rooms.get(board);
+      if (!room) continue;
+      for (const other of room) {
+        const peers: Peer[] = [];
+        for (const c of moved) if (c !== other && room.has(c) && c.peer) peers.push(c.peer);
+        if (peers.length) other.send({ t: 'cursors', peers });
+      }
+    }
+    this.movedCursors.clear();
   }
 }
 

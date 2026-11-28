@@ -33,11 +33,16 @@ jobs:
           CLIENT_IP_HEADER=x-test-client-ip DB_PATH=/tmp/load.db PORT=8787 node src/server/index.ts > server.log 2>&1 &
           echo $! > server.pid
           for i in $(seq 1 30); do curl -sf localhost:8787/healthz && break; sleep 1; done
-      - name: sample server CPU and memory every 5 s
+      - name: sample server CPU (% of one core over the last 5 s) and memory
         run: |
-          (while kill -0 $(cat server.pid) 2>/dev/null; do ps -o %cpu=,rss= -p $(cat server.pid) >> usage.txt; sleep 5; done) &
+          (pid=$(cat server.pid); tck=$(getconf CLK_TCK); prev=0
+           while kill -0 $pid 2>/dev/null; do
+             t=$(awk '{print $14+$15}' /proc/$pid/stat); rss=$(awk '/VmRSS/{print $2}' /proc/$pid/status)
+             echo "$(date +%s) $(( (t - prev) * 100 / (5 * tck) )) $rss" >> usage.txt; prev=$t; sleep 5
+           done) &
       - name: run k6
         run: |
+          set -o pipefail
           k6 run -e HOST=localhost:8787 -e PEAK=${{ inputs.peak || '1000' }} -e HOLD=${{ inputs.hold || '2m' }} \
             --summary-export=k6-summary.json load/ws.js | tee k6.txt
       - name: results
@@ -47,7 +52,7 @@ jobs:
           ls -la /tmp/load.db* || true
           {
             echo '```'; grep -E 'ack_ms|fanout_ms|join_ms|joined|ops_|server_errors|ws_' k6.txt || true; echo '```'
-            echo "peak server CPU % and RSS KB:"; sort -n -r usage.txt | head -1
+            echo "server CPU % of one core, RSS KB (5 s samples):"; awk '{print $2, $3}' usage.txt | tr '\n' ';'
             echo; echo "health:"; cat health.json
             echo; echo "cores: $(nproc)"
           } >> "$GITHUB_STEP_SUMMARY"

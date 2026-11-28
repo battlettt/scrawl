@@ -104,6 +104,22 @@ describe('hub', () => {
     expect(refused).toBe(1);
   });
 
+  test('batches cursor moves: many moves, one message per person per flush, latest position wins', () => {
+    const hub = new Hub(new MemoryStore());
+    const a = mkConn(hub, 1);
+    const b = mkConn(hub, 2);
+    hub.handle(a.conn, { t: 'hello', board: BOARD, client: 'aaaaaa', vv: {} });
+    hub.handle(b.conn, { t: 'hello', board: BOARD, client: 'bbbbbb', vv: {} });
+    const before = b.inbox.length;
+    for (let i = 0; i < 5; i++) hub.handle(a.conn, { t: 'cursor', x: i, y: i });
+    expect(b.inbox.length).toBe(before);
+    hub.flushCursors();
+    expect(b.inbox.slice(before)).toEqual([{ t: 'cursors', peers: [expect.objectContaining({ client: 'aaaaaa', x: 4, y: 4 })] }]);
+    expect(a.inbox.some((m) => m.t === 'cursors')).toBe(false); // nobody is sent their own cursor
+    hub.flushCursors();
+    expect(b.inbox.length).toBe(before + 1); // nothing moved, nothing sent
+  });
+
   test('tells others when someone leaves', () => {
     const hub = new Hub(new MemoryStore());
     const a = mkConn(hub, 1);
